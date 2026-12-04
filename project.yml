@@ -11,4 +11,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: app.boop.home
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_NSLocalNetworkUsageDescription: "Boop looks for smart devices on your home network."
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
         SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1"
