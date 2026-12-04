@@ -2,6 +2,7 @@ import SwiftUI
 
 struct DeviceEditor: View {
     @State var device: HomeDevice
+    var roomsByFloor: [String: [String]]? = nil
     var onSave: (HomeDevice) -> Void
     @Environment(\.dismiss) private var dismiss
 
@@ -17,13 +18,44 @@ struct DeviceEditor: View {
                     }
                 }
                 if let address = device.lastDiscoveredAddress {
-                    Section("Discovery") {
+                    Section {
                         LabeledContent("Last seen address", value: address)
+                        if let name = device.discoveryName {
+                            LabeledContent("Advertised name", value: name)
+                        }
+                        if let suffix = device.discoveryIDSuffix {
+                            LabeledContent("Device ID ending", value: suffix)
+                        }
+                        if let product = device.discoveryProduct {
+                            LabeledContent("Product ID", value: product)
+                        }
+                        if let version = device.discoveryVersion {
+                            LabeledContent("LAN version", value: version)
+                        }
+                    } header: {
+                        Text("Discovery")
+                    } footer: {
+                        Text("Blinking is available once Boop can control the light.")
                     }
                 }
-                Section("Location") {
-                    TextField("Floor", text: $device.floor)
-                    TextField("Room", text: $device.room)
+                if let roomsByFloor {
+                    Section("Location") {
+                        Picker("Floor", selection: $device.floor) {
+                            Text("Unassigned").tag("")
+                            ForEach(roomsByFloor.keys.sorted(), id: \.self) { Text($0).tag($0) }
+                        }
+                        .onChange(of: device.floor) {
+                            if !(roomsByFloor[device.floor] ?? []).contains(device.room) {
+                                device.room = ""
+                            }
+                        }
+                        if !device.floor.isEmpty {
+                            Picker("Room", selection: $device.room) {
+                                Text("Choose a room").tag("")
+                                ForEach((roomsByFloor[device.floor] ?? []).sorted(), id: \.self) { Text($0).tag($0) }
+                            }
+                        }
+                    }
                 }
             }
             .navigationTitle("Device details")
@@ -39,7 +71,7 @@ struct DeviceEditor: View {
                         updated.room = cleaned(updated.room)
                         onSave(updated)
                     }
-                    .disabled([device.name, device.floor, device.room].contains { cleaned($0).isEmpty })
+                    .disabled(cleaned(device.name).isEmpty || (!device.floor.isEmpty && device.room.isEmpty))
                 }
             }
         }
@@ -64,7 +96,7 @@ struct MoodEditor: View {
                         )) {
                             VStack(alignment: .leading) {
                                 Text(light.name)
-                                Text("\(light.floor) · \(light.room)")
+                                Text(light.room.isEmpty ? "Unassigned" : "\(light.floor) · \(light.room)")
                                     .font(.subheadline)
                                     .foregroundStyle(.secondary)
                             }

@@ -1,21 +1,18 @@
 import SwiftUI
 
 struct FindDevicesView: View {
+    var devices: [HomeDevice]
     var addDevice: (HomeDevice) -> Bool
 
     @State private var scanID = UUID()
     @State private var status = ScanStatus.searching
-    @State private var selected: Candidate?
+    @State private var selected: SmartLifeCandidate?
     @State private var added = Set<String>()
 
     private enum ScanStatus {
         case searching
-        case finished([String])
+        case finished([SmartLifeCandidate])
         case failed
-    }
-
-    private struct Candidate: Identifiable {
-        let id: String
     }
 
     var body: some View {
@@ -27,26 +24,37 @@ struct FindDevicesView: View {
                         ProgressView()
                         Text("Listening for devices…")
                     }
-                case .finished(let addresses):
-                    if addresses.isEmpty {
+                case .finished(let candidates):
+                    if candidates.isEmpty {
                         Label("No devices heard", systemImage: "wifi.slash")
                         Text("Join your home Wi-Fi and make sure Boop has Local Network access, then scan again.")
                             .foregroundStyle(.secondary)
                     }
-                    ForEach(addresses, id: \.self) { address in
+                    ForEach(candidates) { candidate in
+                        let isAdded = added.contains(candidate.id) || devices.contains(where: candidate.matches)
                         Button {
-                            selected = Candidate(id: address)
+                            selected = candidate
                         } label: {
                             HStack {
                                 VStack(alignment: .leading, spacing: 4) {
-                                    Text("Possible Smart Life device")
+                                    Text(candidate.name ?? "Possible Smart Life device")
                                         .foregroundStyle(.primary)
-                                    Text(address)
+                                    Text(candidate.address)
                                         .font(.subheadline.monospacedDigit())
                                         .foregroundStyle(.secondary)
+                                    if let suffix = candidate.idSuffix {
+                                        Text("Device ID ends in \(suffix)")
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    if let product = candidate.product {
+                                        Text("Product ID: \(product)")
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                    }
                                 }
                                 Spacer()
-                                if added.contains(address) {
+                                if isAdded {
                                     Label("Added", systemImage: "checkmark")
                                         .font(.subheadline)
                                 } else {
@@ -56,7 +64,7 @@ struct FindDevicesView: View {
                                 }
                             }
                         }
-                        .disabled(added.contains(address))
+                        .disabled(isAdded)
                     }
                 case .failed:
                     Label("Couldn’t start the scan", systemImage: "exclamationmark.circle")
@@ -66,7 +74,7 @@ struct FindDevicesView: View {
             } header: {
                 Text("Nearby devices")
             } footer: {
-                Text("Boop listens for Smart Life announcements. Add devices you recognize to your inventory. Control setup comes later.")
+                Text("Compare the device ID ending with the Virtual ID in Smart Life’s Device Information. You can assign a room later.")
             }
         }
         .navigationTitle("Find Devices")
@@ -82,9 +90,9 @@ struct FindDevicesView: View {
         .task(id: scanID) {
             status = .searching
             do {
-                let addresses = try await SmartLifeDiscovery.scan()
+                let candidates = try await SmartLifeDiscovery.scan()
                 try Task.checkCancellation()
-                status = .finished(addresses)
+                status = .finished(candidates)
             } catch is CancellationError {
                 return
             } catch {
@@ -92,7 +100,7 @@ struct FindDevicesView: View {
             }
         }
         .sheet(item: $selected) { candidate in
-            DeviceEditor(device: HomeDevice(kind: .other, lastDiscoveredAddress: candidate.id)) { device in
+            DeviceEditor(device: candidate.device) { device in
                 if addDevice(device) {
                     added.insert(candidate.id)
                     selected = nil
