@@ -81,3 +81,52 @@ struct HomeInventory: Codable {
         return rooms
     }
 }
+
+enum LayoutChange {
+    case saveFloor(previous: String?, name: String)
+    case saveRoom(previousFloor: String?, previousRoom: String?, floor: String, name: String)
+    case deleteFloor(String)
+    case deleteRoom(floor: String, name: String)
+}
+
+extension HomeInventory {
+    mutating func apply(_ change: LayoutChange) {
+        var rooms = roomsByFloor
+        switch change {
+        case .saveFloor(let previous, let name):
+            if let previous {
+                rooms[name] = rooms.removeValue(forKey: previous) ?? []
+                for index in devices.indices where devices[index].floor == previous {
+                    devices[index].floor = name
+                }
+            } else {
+                rooms[name] = []
+            }
+        case .saveRoom(let previousFloor, let previousRoom, let floor, let name):
+            if let previousFloor, let previousRoom {
+                rooms[previousFloor]?.removeAll { $0 == previousRoom }
+                for index in devices.indices
+                where devices[index].floor == previousFloor && devices[index].room == previousRoom {
+                    devices[index].floor = floor
+                    devices[index].room = name
+                }
+            }
+            rooms[floor, default: []].append(name)
+        case .deleteFloor(let floor):
+            rooms.removeValue(forKey: floor)
+            unassignDevices(on: floor)
+        case .deleteRoom(let floor, let name):
+            rooms[floor]?.removeAll { $0 == name }
+            unassignDevices(on: floor, in: name)
+        }
+        layout = rooms
+    }
+
+    private mutating func unassignDevices(on floor: String, in room: String? = nil) {
+        for index in devices.indices
+        where devices[index].floor == floor && (room == nil || devices[index].room == room) {
+            devices[index].floor = ""
+            devices[index].room = ""
+        }
+    }
+}

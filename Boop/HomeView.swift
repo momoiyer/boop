@@ -22,207 +22,170 @@ struct HomeView: View {
         }
     }
 
-    private var paper: Color {
-        colorScheme == .dark
-            ? Color(red: 0.14, green: 0.12, blue: 0.11)
-            : Color(red: 0.98, green: 0.95, blue: 0.90)
-    }
-
-    private var card: Color {
-        colorScheme == .dark
-            ? Color(red: 0.22, green: 0.18, blue: 0.16)
-            : Color(red: 1, green: 0.985, blue: 0.96)
-    }
-
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 32) {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("Home")
-                            .font(.system(.largeTitle, design: .serif, weight: .semibold))
-                            .accessibilityAddTraits(.isHeader)
-                        Text("Your rooms, devices, and moods.")
-                            .foregroundStyle(.secondary)
+        TabView {
+            devicesTab
+                .tabItem { Label("Devices", systemImage: "lightbulb") }
+            NavigationStack {
+                BoopScreen(title: "Layout", toggleAppearance: toggleAppearance) {
+                    LayoutView(roomsByFloor: inventory.roomsByFloor, toggleAppearance: toggleAppearance) { change in
+                        var next = inventory
+                        next.apply(change)
+                        return save(next)
                     }
-
-                    NavigationLink {
-                        FindDevicesView(devices: inventory.devices) { device in
-                            if let identity = device.discoveryIdentity,
-                               inventory.devices.contains(where: { $0.discoveryIdentity == identity }) {
-                                return true
-                            }
-                            var next = inventory
-                            next.devices.append(device)
-                            return save(next)
+                }
+            }
+            .tabItem { Label("Layout", systemImage: "square.grid.2x2") }
+            NavigationStack {
+                BoopScreen(title: "Settings", toggleAppearance: toggleAppearance) {
+                    List {
+                        Section("Appearance") {
+                            Toggle("Dark mode", isOn: Binding(
+                                get: { isDark },
+                                set: { if $0 != isDark { toggleAppearance() } }
+                            ))
                         }
-                    } label: {
-                        Label("Find Devices", systemImage: "wifi")
-                            .font(.headline)
+                        .listRowBackground(BoopPalette.surface(colorScheme))
+                        Section("Moods") {
+                            ForEach(inventory.moods) { mood in
+                                Button(mood.name, systemImage: "moon.stars") { editor = .mood(mood) }
+                            }
+                            Button("Create mood", systemImage: "plus") { editor = .mood(HomeMood()) }
+                                .disabled(!inventory.devices.contains { $0.kind == .light })
+                        }
+                        .listRowBackground(BoopPalette.surface(colorScheme))
                     }
-                    .buttonStyle(.borderedProminent)
+                    .listStyle(.insetGrouped)
+                }
+            }
+            .tabItem { Label("Settings", systemImage: "gearshape") }
+        }
+        .disabled(!loaded)
+        .task {
+            if !savedInventory.isEmpty {
+                do {
+                    inventory = try JSONDecoder().decode(HomeInventory.self, from: savedInventory)
+                } catch {
+                    storageError = true
+                    return
+                }
+            }
+            loaded = true
+        }
+        .sheet(item: $editor) { editor in
+            switch editor {
+            case .device(let device):
+                let existing = inventory.devices.contains { $0.id == device.id }
+                DeviceEditor(
+                    device: device,
+                    roomsByFloor: existing ? inventory.roomsByFloor : nil,
+                    onDelete: existing ? { deleteDevice(device) } : nil,
+                    toggleAppearance: toggleAppearance
+                ) { updated in
+                    var next = inventory
+                    next.devices.removeAll { $0.id == updated.id }
+                    next.devices.append(updated)
+                    if updated.kind != .light {
+                        for index in next.moods.indices {
+                            next.moods[index].brightness.removeValue(forKey: updated.id)
+                        }
+                    }
+                    save(next)
+                }
+            case .mood(let mood):
+                MoodEditor(mood: mood, lights: inventory.devices.filter { $0.kind == .light }, toggleAppearance: toggleAppearance) { updated in
+                    var next = inventory
+                    next.moods.removeAll { $0.id == updated.id }
+                    next.moods.append(updated)
+                    save(next)
+                }
+            }
+        }
+        .alert("Home data couldn’t be loaded or saved", isPresented: $storageError) {
+            Button("OK", role: .cancel) {}
+        }
+    }
 
-                    NavigationLink {
-                        HomeSettingsView(roomsByFloor: inventory.roomsByFloor, saveLayout: { layout in
-                            var next = inventory
-                            next.layout = layout
-                            return save(next)
-                        })
-                    } label: {
-                        Label("Home Settings", systemImage: "gearshape")
+    private var devicesTab: some View {
+        NavigationStack {
+            BoopScreen(title: "Devices", toggleAppearance: toggleAppearance) {
+                Button("Add device", systemImage: "plus") {
+                    editor = .device(HomeDevice())
+                }
+                .labelStyle(.iconOnly)
+                .frame(minWidth: 44, minHeight: 44)
+                .accessibilityIdentifier("addDevice")
+            } content: {
+                List {
+                    Section {
+                        NavigationLink {
+                            FindDevicesView(devices: inventory.devices, toggleAppearance: toggleAppearance) { device in
+                                if let identity = device.discoveryIdentity,
+                                   inventory.devices.contains(where: { $0.discoveryIdentity == identity }) {
+                                    return true
+                                }
+                                var next = inventory
+                                next.devices.append(device)
+                                return save(next)
+                            }
+                        } label: {
+                            Label("Find Devices", systemImage: "wifi")
+                        }
                     }
+                    .listRowBackground(BoopPalette.surface(colorScheme))
 
                     if inventory.devices.isEmpty {
-                        VStack(alignment: .leading, spacing: 14) {
-                            Image(systemName: "lightbulb")
-                                .font(.title2)
-                                .foregroundStyle(.tint)
-                            Text("Add your first device")
-                                .font(.system(.title2, design: .serif))
+                        Section {
+                            Button("Add your first device", systemImage: "lightbulb") {
+                                editor = .device(HomeDevice())
+                            }
+                        } footer: {
                             Text("Give it a name and choose its type. You can assign a room later.")
-                                .foregroundStyle(.secondary)
-                            Button("Add device") { editor = .device(HomeDevice()) }
-                                .buttonStyle(.borderedProminent)
                         }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(24)
-                        .background(card, in: RoundedRectangle(cornerRadius: 24))
+                        .listRowBackground(BoopPalette.surface(colorScheme))
                     } else {
                         rooms
-                        moods
                     }
                 }
-                .frame(maxWidth: 620)
-                .padding(24)
-                .frame(maxWidth: .infinity)
-            }
-            .background(paper.ignoresSafeArea())
-            .toolbar {
-                ToolbarItemGroup(placement: .primaryAction) {
-                    Button(
-                        isDark ? "Switch to Light mode" : "Switch to Dark mode",
-                        systemImage: isDark ? "sun.max" : "moon",
-                        action: toggleAppearance
-                    )
-                    .labelStyle(.iconOnly)
-                    .accessibilityIdentifier("appearanceToggle")
-
-                    Button("Add device", systemImage: "plus") {
-                        editor = .device(HomeDevice())
-                    }
-                    .labelStyle(.iconOnly)
-                }
-            }
-            .disabled(!loaded)
-            .task {
-                if !savedInventory.isEmpty {
-                    do {
-                        inventory = try JSONDecoder().decode(HomeInventory.self, from: savedInventory)
-                    } catch {
-                        storageError = true
-                        return
-                    }
-                }
-                loaded = true
-            }
-            .sheet(item: $editor) { editor in
-                switch editor {
-                case .device(let device):
-                    DeviceEditor(
-                        device: device,
-                        roomsByFloor: inventory.devices.contains { $0.id == device.id } ? inventory.roomsByFloor : nil
-                    ) { updated in
-                        var next = inventory
-                        next.devices.removeAll { $0.id == updated.id }
-                        next.devices.append(updated)
-                        if updated.kind != .light {
-                            for index in next.moods.indices {
-                                next.moods[index].brightness.removeValue(forKey: updated.id)
-                            }
-                        }
-                        save(next)
-                    }
-                case .mood(let mood):
-                    MoodEditor(mood: mood, lights: inventory.devices.filter { $0.kind == .light }) { updated in
-                        var next = inventory
-                        next.moods.removeAll { $0.id == updated.id }
-                        next.moods.append(updated)
-                        save(next)
-                    }
-                }
-            }
-            .alert("Home data couldn’t be loaded or saved", isPresented: $storageError) {
-                Button("OK", role: .cancel) {}
+                .listStyle(.insetGrouped)
             }
         }
     }
 
     private var rooms: some View {
         ForEach(grouped(inventory.devices, by: \.floor), id: \.key) { floor in
-            VStack(alignment: .leading, spacing: 14) {
-                Text(floor.key.isEmpty ? "Unassigned" : floor.key)
-                    .font(.system(.title2, design: .serif, weight: .semibold))
-                    .accessibilityAddTraits(.isHeader)
-                ForEach(grouped(floor.value, by: \.room), id: \.key) { room in
-                    VStack(alignment: .leading, spacing: 8) {
-                        if !room.key.isEmpty {
-                            Text(room.key).font(.headline)
-                        }
-                        ForEach(room.value.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }) { device in
-                            Button {
-                                editor = .device(device)
-                            } label: {
-                                HStack(spacing: 14) {
-                                    Image(systemName: device.kind.icon)
-                                        .foregroundStyle(.tint)
-                                        .frame(width: 28)
-                                    VStack(alignment: .leading, spacing: 3) {
-                                        Text(device.name).foregroundStyle(.primary)
-                                        Text("\(device.kind.rawValue) · Inventory only")
-                                            .font(.subheadline)
-                                            .foregroundStyle(.secondary)
-                                    }
-                                    Spacer()
-                                    Image(systemName: "chevron.right")
-                                        .font(.caption.weight(.semibold))
-                                        .foregroundStyle(.secondary)
+            ForEach(grouped(floor.value, by: \.room), id: \.key) { room in
+                Section {
+                    ForEach(room.value.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }) { device in
+                        Button {
+                            editor = .device(device)
+                        } label: {
+                            Label {
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(device.name).foregroundStyle(.primary)
+                                    Text(device.kind.rawValue).font(.subheadline).foregroundStyle(.secondary)
                                 }
-                                .padding(.vertical, 10)
-                                .contentShape(Rectangle())
+                            } icon: {
+                                Image(systemName: device.kind.icon).foregroundStyle(.tint)
                             }
-                            .buttonStyle(.plain)
                         }
+                        .buttonStyle(.plain)
                     }
-                    .padding(18)
-                    .background(card, in: RoundedRectangle(cornerRadius: 22))
+                } header: {
+                    Text(floor.key.isEmpty ? "Unassigned" : "\(floor.key) · \(room.key)")
                 }
+                .listRowBackground(BoopPalette.surface(colorScheme))
             }
         }
     }
 
-    private var moods: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Moods")
-                .font(.system(.title2, design: .serif, weight: .semibold))
-                .accessibilityAddTraits(.isHeader)
-            if !inventory.moods.isEmpty {
-                Text("Saved settings for when lights are connected.")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-            }
-            ForEach(inventory.moods) { mood in
-                Button(mood.name, systemImage: "moon.stars") {
-                    editor = .mood(mood)
-                }
-                .buttonStyle(.bordered)
-            }
-            if inventory.devices.contains(where: { $0.kind == .light }) {
-                Button("Create mood", systemImage: "plus") {
-                    editor = .mood(HomeMood())
-                }
-                .buttonStyle(.bordered)
-            }
+    private func deleteDevice(_ device: HomeDevice) {
+        var next = inventory
+        next.devices.removeAll { $0.id == device.id }
+        for index in next.moods.indices {
+            next.moods[index].brightness.removeValue(forKey: device.id)
         }
+        save(next)
     }
 
     private func grouped(_ devices: [HomeDevice], by keyPath: KeyPath<HomeDevice, String>) -> [(key: String, value: [HomeDevice])] {
