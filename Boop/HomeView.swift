@@ -45,7 +45,11 @@ struct HomeView: View {
                     }
 
                     NavigationLink {
-                        FindDevicesView { device in
+                        FindDevicesView(devices: inventory.devices) { device in
+                            if let identity = device.discoveryIdentity,
+                               inventory.devices.contains(where: { $0.discoveryIdentity == identity }) {
+                                return true
+                            }
                             var next = inventory
                             next.devices.append(device)
                             return save(next)
@@ -56,6 +60,16 @@ struct HomeView: View {
                     }
                     .buttonStyle(.borderedProminent)
 
+                    NavigationLink {
+                        HomeSettingsView(roomsByFloor: inventory.roomsByFloor) { layout in
+                            var next = inventory
+                            next.layout = layout
+                            return save(next)
+                        }
+                    } label: {
+                        Label("Home Settings", systemImage: "gearshape")
+                    }
+
                     if inventory.devices.isEmpty {
                         VStack(alignment: .leading, spacing: 14) {
                             Image(systemName: "lightbulb")
@@ -63,7 +77,7 @@ struct HomeView: View {
                                 .foregroundStyle(.tint)
                             Text("Add your first device")
                                 .font(.system(.title2, design: .serif))
-                            Text("Give it a name, then choose its floor and room.")
+                            Text("Give it a name and choose its type. You can assign a room later.")
                                 .foregroundStyle(.secondary)
                             Button("Add device") { editor = .device(HomeDevice()) }
                                 .buttonStyle(.borderedProminent)
@@ -104,7 +118,10 @@ struct HomeView: View {
             .sheet(item: $editor) { editor in
                 switch editor {
                 case .device(let device):
-                    DeviceEditor(device: device) { updated in
+                    DeviceEditor(
+                        device: device,
+                        roomsByFloor: inventory.devices.contains { $0.id == device.id } ? inventory.roomsByFloor : nil
+                    ) { updated in
                         var next = inventory
                         next.devices.removeAll { $0.id == updated.id }
                         next.devices.append(updated)
@@ -133,13 +150,14 @@ struct HomeView: View {
     private var rooms: some View {
         ForEach(grouped(inventory.devices, by: \.floor), id: \.key) { floor in
             VStack(alignment: .leading, spacing: 14) {
-                Text(floor.key)
+                Text(floor.key.isEmpty ? "Unassigned" : floor.key)
                     .font(.system(.title2, design: .serif, weight: .semibold))
                     .accessibilityAddTraits(.isHeader)
                 ForEach(grouped(floor.value, by: \.room), id: \.key) { room in
                     VStack(alignment: .leading, spacing: 8) {
-                        Text(room.key)
-                            .font(.headline)
+                        if !room.key.isEmpty {
+                            Text(room.key).font(.headline)
+                        }
                         ForEach(room.value.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }) { device in
                             Button {
                                 editor = .device(device)
