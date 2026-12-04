@@ -6,47 +6,42 @@ struct LayoutView: View {
     var save: (LayoutChange) -> Bool
 
     @State private var draft: LayoutDraft?
+    @State private var floorToDelete: String?
+    @State private var confirmFloorDeletion = false
+    @State private var section = LayoutSection.floors
     @Environment(\.colorScheme) private var scheme
 
+    private enum LayoutSection: String, CaseIterable, Identifiable {
+        case floors = "Floors"
+        case rooms = "Rooms"
+        var id: Self { self }
+    }
+
     var body: some View {
-        List {
-            Section {
-                Button("Add floor", systemImage: "plus") { draft = LayoutDraft(isRoom: false) }
-                Button("Add room", systemImage: "plus") {
-                    draft = LayoutDraft(isRoom: true, floor: floors.first ?? "")
-                }
-                .disabled(floors.isEmpty)
-            } footer: {
-                if floors.isEmpty {
-                    Text("Create a floor before adding rooms.")
+        VStack(spacing: 8) {
+            Picker("Layout section", selection: $section) {
+                ForEach(LayoutSection.allCases) { Text($0.rawValue).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .padding(.horizontal, 24)
+
+            List {
+                if section == .floors {
+                    floorList
+                } else {
+                    roomList
                 }
             }
-
-            .listRowBackground(BoopPalette.surface(scheme))
-
-            ForEach(floors, id: \.self) { floor in
-                Section {
-                    Button {
-                        draft = LayoutDraft(isRoom: false, name: floor, previousFloor: floor)
-                    } label: {
-                        Label("Edit floor", systemImage: "square.stack")
-                    }
-                    ForEach((roomsByFloor[floor] ?? []).sorted(), id: \.self) { room in
-                        Button {
-                            draft = LayoutDraft(
-                                isRoom: true, name: room, floor: floor, previousFloor: floor, previousRoom: room
-                            )
-                        } label: {
-                            Label(room, systemImage: "door.left.hand.open")
-                        }
-                    }
-                } header: {
-                    Text(floor)
-                }
-                .listRowBackground(BoopPalette.surface(scheme))
-            }
+            .listStyle(.insetGrouped)
         }
-        .listStyle(.insetGrouped)
+        .alert("Delete floor?", isPresented: $confirmFloorDeletion, presenting: floorToDelete) { floor in
+            Button("Cancel", role: .cancel) { floorToDelete = nil }
+            Button("Delete floor", role: .destructive) {
+                if save(.deleteFloor(floor)) { floorToDelete = nil }
+            }
+        } message: { floor in
+            Text("Rooms on \(floor) will move to Unassigned. Devices will stay in their rooms.")
+        }
         .sheet(item: $draft) { current in
             LayoutEditor(draft: current, roomsByFloor: roomsByFloor, toggleAppearance: toggleAppearance) { change in
                 if save(change) { draft = nil }
@@ -54,7 +49,100 @@ struct LayoutView: View {
         }
     }
 
-    private var floors: [String] { roomsByFloor.keys.sorted() }
+    private var floorList: some View {
+        Group {
+            Section {
+                Button("Add floor", systemImage: "plus") { draft = LayoutDraft(isRoom: false) }
+            }
+            .listRowBackground(BoopPalette.surface(scheme))
+            Section {
+                if floors.isEmpty {
+                    Text("Add a floor to group your rooms.").foregroundStyle(.secondary)
+                }
+                ForEach(floors, id: \.self) { floor in
+                    HStack(spacing: 4) {
+                        Button {
+                            draft = LayoutDraft(isRoom: false, name: floor, previousFloor: floor)
+                        } label: {
+                            Label(floor, systemImage: "square.stack")
+                                .font(.headline)
+                                .foregroundStyle(.primary)
+                                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                                .contentShape(Rectangle())
+                        }
+                        .accessibilityHint("Opens floor settings")
+
+                        let count = roomsByFloor[floor]?.count ?? 0
+                        if count > 0 {
+                            HStack(spacing: 3) {
+                                ForEach(0..<min(count, 3), id: \.self) { _ in
+                                    Image(systemName: "door.left.hand.open")
+                                }
+                                if count > 3 {
+                                    Text("+\(count - 3)").monospacedDigit()
+                                }
+                            }
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .fixedSize()
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityLabel("Rooms on \(floor): \(count)")
+                        }
+                        Button(role: .destructive) {
+                            floorToDelete = floor
+                            confirmFloorDeletion = true
+                        } label: {
+                            Image(systemName: "trash").frame(width: 44, height: 44)
+                                .contentShape(Rectangle())
+                        }
+                        .accessibilityLabel("Delete \(floor)")
+                    }
+                    .buttonStyle(.borderless)
+                }
+            }
+            .listRowBackground(BoopPalette.surface(scheme))
+        }
+    }
+
+    private var roomList: some View {
+        Group {
+            Section {
+                Button("Add room", systemImage: "plus") { draft = LayoutDraft(isRoom: true) }
+            }
+            .listRowBackground(BoopPalette.surface(scheme))
+
+            Section {
+                if rooms.isEmpty {
+                    Text("No rooms yet.").foregroundStyle(.secondary)
+                }
+                ForEach(rooms) { room in
+                    Button {
+                        draft = LayoutDraft(
+                            isRoom: true, name: room.name, floor: room.floor,
+                            previousFloor: room.floor, previousRoom: room.name
+                        )
+                    } label: {
+                        Label {
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(room.name).foregroundStyle(.primary)
+                                Text(room.floor.isEmpty ? "Unassigned" : room.floor)
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                            }
+                        } icon: {
+                            Image(systemName: "door.left.hand.open")
+                        }
+                    }
+                    .accessibilityLabel(room.name)
+                    .accessibilityValue(room.floor.isEmpty ? "Unassigned" : room.floor)
+                }
+            }
+            .listRowBackground(BoopPalette.surface(scheme))
+        }
+    }
+
+    private var floors: [String] { roomsByFloor.keys.filter { !$0.isEmpty }.sorted() }
+    private var rooms: [RoomLocation] { sortedRoomLocations(roomsByFloor) }
 }
 
 private struct LayoutDraft: Identifiable {
@@ -76,6 +164,8 @@ private struct LayoutEditor: View {
 
     @Environment(\.dismiss) private var dismiss
     @State private var confirmDelete = false
+    @State private var assignedRooms: Set<RoomLocation> = []
+    @State private var removedRooms: Set<String> = []
 
     var body: some View {
         NavigationStack {
@@ -88,7 +178,12 @@ private struct LayoutEditor: View {
                         save(.saveRoom(previousFloor: draft.previousFloor, previousRoom: draft.previousRoom,
                                        floor: draft.floor, name: cleanedName))
                     } else {
-                        save(.saveFloor(previous: draft.previousFloor, name: cleanedName))
+                        save(.saveFloor(
+                            previous: draft.previousFloor,
+                            name: cleanedName,
+                            assigning: availableRooms.filter { assignedRooms.contains($0) },
+                            removing: removedRooms.sorted()
+                        ))
                     }
                 }
             } content: {
@@ -96,30 +191,92 @@ private struct LayoutEditor: View {
                     TextField(draft.isRoom ? "Room name" : "Floor name", text: $draft.name)
                     if draft.isRoom {
                         Picker("Floor", selection: $draft.floor) {
-                            ForEach(roomsByFloor.keys.sorted(), id: \.self) { Text($0).tag($0) }
+                            Text("Unassigned").tag("")
+                            ForEach(roomsByFloor.keys.filter { !$0.isEmpty }.sorted(), id: \.self) {
+                                Text($0).tag($0)
+                            }
                         }
+                    } else if let floor = draft.previousFloor {
+                        floorAssignments(floor)
                     }
-                    if draft.previousFloor != nil {
-                        Button("Delete \(draft.kind)", role: .destructive) { confirmDelete = true }
+                    if draft.previousRoom != nil {
+                        Button("Delete room", role: .destructive) { confirmDelete = true }
                     }
                 }
             }
-            .confirmationDialog("Delete this \(draft.kind)?", isPresented: $confirmDelete, titleVisibility: .visible) {
-                if let floor = draft.previousFloor {
-                    Button("Delete \(draft.kind)", role: .destructive) {
-                        if let room = draft.previousRoom {
-                            save(.deleteRoom(floor: floor, name: room))
-                        } else {
-                            save(.deleteFloor(floor))
-                        }
+            .confirmationDialog("Delete this room?", isPresented: $confirmDelete, titleVisibility: .visible) {
+                if let floor = draft.previousFloor, let room = draft.previousRoom {
+                    Button("Delete room", role: .destructive) {
+                        save(.deleteRoom(floor: floor, name: room))
                     }
                 }
             } message: {
-                Text(draft.isRoom
-                     ? "Devices in this room will become unassigned."
-                     : "Rooms on this floor will be removed. Their devices will become unassigned.")
+                Text("Devices in this room will become unassigned.")
             }
         }
+    }
+
+    @ViewBuilder
+    private func floorAssignments(_ floor: String) -> some View {
+        let currentRooms = (roomsByFloor[floor] ?? []).sorted().filter { !removedRooms.contains($0) }
+        Section("Rooms on this floor") {
+            if currentRooms.isEmpty && assignedRooms.isEmpty {
+                Text("No rooms assigned.").foregroundStyle(.secondary)
+            }
+            ForEach(currentRooms, id: \.self) { room in
+                HStack {
+                    Text(room)
+                    Spacer()
+                    Button("Remove \(room) from this floor", systemImage: "minus.circle") {
+                        removedRooms.insert(room)
+                    }
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.borderless)
+                }
+            }
+            ForEach(availableRooms.filter { assignedRooms.contains($0) }) { room in
+                HStack {
+                    Text(room.name)
+                    Spacer()
+                    Button("Remove \(room.name) from this floor", systemImage: "minus.circle") {
+                        assignedRooms.remove(room)
+                    }
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.borderless)
+                }
+            }
+        }
+
+        let choices = availableRooms.filter { !assignedRooms.contains($0) }
+        if !choices.isEmpty || !removedRooms.isEmpty {
+            Section("Assign rooms to this floor") {
+                ForEach(removedRooms.sorted(), id: \.self) { room in
+                    Button("Keep \(room)", systemImage: "arrow.uturn.backward") { removedRooms.remove(room) }
+                }
+                ForEach(choices) { room in
+                    Button {
+                        assignedRooms.insert(room)
+                    } label: {
+                        Label {
+                            VStack(alignment: .leading) {
+                                Text(room.name)
+                                Text(room.floor.isEmpty ? "Unassigned" : "Move from \(room.floor)")
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                            }
+                        } icon: {
+                            Image(systemName: "plus.circle")
+                        }
+                    }
+                    .accessibilityLabel("Assign \(room.name)")
+                    .accessibilityHint(room.floor.isEmpty ? "Unassigned" : "Move from \(room.floor)")
+                }
+            }
+        }
+    }
+
+    private var availableRooms: [RoomLocation] {
+        sortedRoomLocations(roomsByFloor).filter { $0.floor != draft.previousFloor }
     }
 
     private var cleanedName: String {
@@ -137,4 +294,13 @@ private struct LayoutEditor: View {
             $0 != draft.previousFloor && $0.localizedCaseInsensitiveCompare(cleanedName) == .orderedSame
         }
     }
+}
+
+
+private func sortedRoomLocations(_ roomsByFloor: [String: [String]]) -> [RoomLocation] {
+    roomsByFloor.flatMap { floor, rooms in rooms.map { RoomLocation(floor: floor, name: $0) } }
+        .sorted { first, second in
+            let comparison = first.name.localizedStandardCompare(second.name)
+            return comparison == .orderedSame ? first.floor < second.floor : comparison == .orderedAscending
+        }
 }
