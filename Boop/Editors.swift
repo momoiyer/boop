@@ -54,16 +54,16 @@ struct DeviceEditor: View {
                         Section("Location") {
                             Picker("Floor", selection: $device.floor) {
                                 Text("Unassigned").tag("")
-                                ForEach(roomsByFloor.keys.sorted(), id: \.self) { Text($0).tag($0) }
+                                ForEach(roomsByFloor.keys.filter { !$0.isEmpty }.sorted(), id: \.self) { Text($0).tag($0) }
                             }
                             .onChange(of: device.floor) {
                                 if !(roomsByFloor[device.floor] ?? []).contains(device.room) {
                                     device.room = ""
                                 }
                             }
-                            if !device.floor.isEmpty {
+                            if !device.floor.isEmpty || !(roomsByFloor[""] ?? []).isEmpty {
                                 Picker("Room", selection: $device.room) {
-                                    Text("Choose a room").tag("")
+                                    Text(device.floor.isEmpty ? "Unassigned" : "Choose a room").tag("")
                                     ForEach((roomsByFloor[device.floor] ?? []).sorted(), id: \.self) { Text($0).tag($0) }
                                 }
                             }
@@ -109,7 +109,7 @@ struct MoodEditor: View {
                             )) {
                                 VStack(alignment: .leading) {
                                     Text(light.name)
-                                    Text(light.room.isEmpty ? "Unassigned" : "\(light.floor) · \(light.room)")
+                                    Text(light.room.isEmpty ? "Unassigned" : light.floor.isEmpty ? light.room : "\(light.floor) · \(light.room)")
                                         .font(.subheadline)
                                         .foregroundStyle(.secondary)
                                 }

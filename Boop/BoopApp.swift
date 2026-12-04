@@ -73,7 +73,7 @@ struct HomeInventory: Codable {
 
     var roomsByFloor: [String: [String]] {
         var rooms = layout ?? [:]
-        for device in devices where !device.floor.isEmpty && !device.room.isEmpty {
+        for device in devices where !device.room.isEmpty {
             if !rooms[device.floor, default: []].contains(device.room) {
                 rooms[device.floor, default: []].append(device.room)
             }
@@ -82,8 +82,15 @@ struct HomeInventory: Codable {
     }
 }
 
+struct RoomLocation: Hashable, Identifiable {
+    let floor: String
+    let name: String
+
+    var id: Self { self }
+}
+
 enum LayoutChange {
-    case saveFloor(previous: String?, name: String)
+    case saveFloor(previous: String?, name: String, assigning: [RoomLocation] = [], removing: [String] = [])
     case saveRoom(previousFloor: String?, previousRoom: String?, floor: String, name: String)
     case deleteFloor(String)
     case deleteRoom(floor: String, name: String)
@@ -93,7 +100,7 @@ extension HomeInventory {
     mutating func apply(_ change: LayoutChange) {
         var rooms = roomsByFloor
         switch change {
-        case .saveFloor(let previous, let name):
+        case .saveFloor(let previous, let name, let assigning, let removing):
             if let previous {
                 rooms[name] = rooms.removeValue(forKey: previous) ?? []
                 for index in devices.indices where devices[index].floor == previous {
@@ -101,6 +108,12 @@ extension HomeInventory {
                 }
             } else {
                 rooms[name] = []
+            }
+            for room in removing {
+                moveRoom(RoomLocation(floor: name, name: room), to: "", in: &rooms)
+            }
+            for room in assigning {
+                moveRoom(room, to: name, in: &rooms)
             }
         case .saveRoom(let previousFloor, let previousRoom, let floor, let name):
             if let previousFloor, let previousRoom {
@@ -113,8 +126,14 @@ extension HomeInventory {
             }
             rooms[floor, default: []].append(name)
         case .deleteFloor(let floor):
+            guard !floor.isEmpty, let removedRooms = rooms[floor] else { return }
+            for room in removedRooms {
+                moveRoom(RoomLocation(floor: floor, name: room), to: "", in: &rooms)
+            }
             rooms.removeValue(forKey: floor)
-            unassignDevices(on: floor)
+            for index in devices.indices where devices[index].floor == floor {
+                devices[index].floor = ""
+            }
         case .deleteRoom(let floor, let name):
             rooms[floor]?.removeAll { $0 == name }
             unassignDevices(on: floor, in: name)
@@ -122,9 +141,25 @@ extension HomeInventory {
         layout = rooms
     }
 
-    private mutating func unassignDevices(on floor: String, in room: String? = nil) {
+    private mutating func moveRoom(_ room: RoomLocation, to floor: String, in rooms: inout [String: [String]]) {
+        guard room.floor != floor, let index = rooms[room.floor]?.firstIndex(of: room.name) else { return }
+        var name = room.name
+        var suffix = 2
+        while (rooms[floor] ?? []).contains(where: { $0.localizedCaseInsensitiveCompare(name) == .orderedSame }) {
+            name = "\(room.name) (\(suffix))"
+            suffix += 1
+        }
+        rooms[room.floor]?.remove(at: index)
+        rooms[floor, default: []].append(name)
+        for index in devices.indices where devices[index].floor == room.floor && devices[index].room == room.name {
+            devices[index].floor = floor
+            devices[index].room = name
+        }
+    }
+
+    private mutating func unassignDevices(on floor: String, in room: String) {
         for index in devices.indices
-        where devices[index].floor == floor && (room == nil || devices[index].room == room) {
+        where devices[index].floor == floor && devices[index].room == room {
             devices[index].floor = ""
             devices[index].room = ""
         }

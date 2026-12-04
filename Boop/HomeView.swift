@@ -172,7 +172,7 @@ struct HomeView: View {
                         .buttonStyle(.plain)
                     }
                 } header: {
-                    Text(floor.key.isEmpty ? "Unassigned" : "\(floor.key) · \(room.key)")
+                    Text(floor.key.isEmpty ? (room.key.isEmpty ? "Unassigned" : room.key) : "\(floor.key) · \(room.key)")
                 }
                 .listRowBackground(BoopPalette.surface(colorScheme))
             }
