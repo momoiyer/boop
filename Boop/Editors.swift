@@ -3,75 +3,80 @@ import SwiftUI
 struct DeviceEditor: View {
     @State var device: HomeDevice
     var roomsByFloor: [String: [String]]? = nil
+    var onDelete: (() -> Void)? = nil
+    @State private var confirmDelete = false
+    var toggleAppearance: () -> Void
     var onSave: (HomeDevice) -> Void
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
-            Form {
-                Section("Device") {
-                    TextField("Name", text: $device.name)
-                    Picker("Type", selection: $device.kind) {
-                        ForEach(DeviceKind.allCases) { kind in
-                            Label(kind.rawValue, systemImage: kind.icon).tag(kind)
-                        }
-                    }
+            BoopScreen(title: "Device", toggleAppearance: toggleAppearance) {
+                BoopEditorActions(cancel: { dismiss() }, canSave: !cleaned(device.name).isEmpty && (device.floor.isEmpty || !device.room.isEmpty)) {
+                    var updated = device
+                    updated.name = cleaned(updated.name)
+                    updated.floor = cleaned(updated.floor)
+                    updated.room = cleaned(updated.room)
+                    onSave(updated)
                 }
-                if let address = device.lastDiscoveredAddress {
-                    Section {
-                        LabeledContent("Last seen address", value: address)
-                        if let name = device.discoveryName {
-                            LabeledContent("Advertised name", value: name)
-                        }
-                        if let suffix = device.discoveryIDSuffix {
-                            LabeledContent("Device ID ending", value: suffix)
-                        }
-                        if let product = device.discoveryProduct {
-                            LabeledContent("Product ID", value: product)
-                        }
-                        if let version = device.discoveryVersion {
-                            LabeledContent("LAN version", value: version)
-                        }
-                    } header: {
-                        Text("Discovery")
-                    } footer: {
-                        Text("Blinking is available once Boop can control the light.")
-                    }
-                }
-                if let roomsByFloor {
-                    Section("Location") {
-                        Picker("Floor", selection: $device.floor) {
-                            Text("Unassigned").tag("")
-                            ForEach(roomsByFloor.keys.sorted(), id: \.self) { Text($0).tag($0) }
-                        }
-                        .onChange(of: device.floor) {
-                            if !(roomsByFloor[device.floor] ?? []).contains(device.room) {
-                                device.room = ""
-                            }
-                        }
-                        if !device.floor.isEmpty {
-                            Picker("Room", selection: $device.room) {
-                                Text("Choose a room").tag("")
-                                ForEach((roomsByFloor[device.floor] ?? []).sorted(), id: \.self) { Text($0).tag($0) }
+            } content: {
+                Form {
+                    Section("Device") {
+                        TextField("Name", text: $device.name)
+                        Picker("Type", selection: $device.kind) {
+                            ForEach(DeviceKind.allCases) { kind in
+                                Label(kind.rawValue, systemImage: kind.icon).tag(kind)
                             }
                         }
                     }
-                }
-            }
-            .navigationTitle("Device details")
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") {
-                        var updated = device
-                        updated.name = cleaned(updated.name)
-                        updated.floor = cleaned(updated.floor)
-                        updated.room = cleaned(updated.room)
-                        onSave(updated)
+                    if let address = device.lastDiscoveredAddress {
+                        Section {
+                            LabeledContent("Last seen address", value: address)
+                            if let name = device.discoveryName {
+                                LabeledContent("Advertised name", value: name)
+                            }
+                            if let suffix = device.discoveryIDSuffix {
+                                LabeledContent("Device ID ending", value: suffix)
+                            }
+                            if let product = device.discoveryProduct {
+                                LabeledContent("Product ID", value: product)
+                            }
+                            if let version = device.discoveryVersion {
+                                LabeledContent("LAN version", value: version)
+                            }
+                        } header: {
+                            Text("Discovery")
+                        } footer: {
+                            Text("Blinking is available once Boop can control the light.")
+                        }
                     }
-                    .disabled(cleaned(device.name).isEmpty || (!device.floor.isEmpty && device.room.isEmpty))
+                    if let roomsByFloor {
+                        Section("Location") {
+                            Picker("Floor", selection: $device.floor) {
+                                Text("Unassigned").tag("")
+                                ForEach(roomsByFloor.keys.sorted(), id: \.self) { Text($0).tag($0) }
+                            }
+                            .onChange(of: device.floor) {
+                                if !(roomsByFloor[device.floor] ?? []).contains(device.room) {
+                                    device.room = ""
+                                }
+                            }
+                            if !device.floor.isEmpty {
+                                Picker("Room", selection: $device.room) {
+                                    Text("Choose a room").tag("")
+                                    ForEach((roomsByFloor[device.floor] ?? []).sorted(), id: \.self) { Text($0).tag($0) }
+                                }
+                            }
+                        }
+                    }
+                    if onDelete != nil {
+                        Button("Delete device", role: .destructive) { confirmDelete = true }
+                    }
+                }
+                .confirmationDialog("Delete \(device.name)?", isPresented: $confirmDelete, titleVisibility: .visible) {
+                    Button("Delete device", role: .destructive) { onDelete?() }
+                } message: {
+                    Text("This removes it from Boop and from saved moods.")
                 }
             }
         }
@@ -81,53 +86,48 @@ struct DeviceEditor: View {
 struct MoodEditor: View {
     @State var mood: HomeMood
     var lights: [HomeDevice]
+    var toggleAppearance: () -> Void
     var onSave: (HomeMood) -> Void
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
-            Form {
-                TextField("Mood name", text: $mood.name)
-                Section("Lights") {
-                    ForEach(lights) { light in
-                        Toggle(isOn: Binding(
-                            get: { mood.brightness[light.id] != nil },
-                            set: { mood.brightness[light.id] = $0 ? 50 : nil }
-                        )) {
-                            VStack(alignment: .leading) {
-                                Text(light.name)
-                                Text(light.room.isEmpty ? "Unassigned" : "\(light.floor) · \(light.room)")
+            BoopScreen(title: "Mood", toggleAppearance: toggleAppearance) {
+                BoopEditorActions(cancel: { dismiss() }, canSave: !cleaned(mood.name).isEmpty && !mood.brightness.isEmpty) {
+                    var updated = mood
+                    updated.name = cleaned(updated.name)
+                    onSave(updated)
+                }
+            } content: {
+                Form {
+                    TextField("Mood name", text: $mood.name)
+                    Section("Lights") {
+                        ForEach(lights) { light in
+                            Toggle(isOn: Binding(
+                                get: { mood.brightness[light.id] != nil },
+                                set: { mood.brightness[light.id] = $0 ? 50 : nil }
+                            )) {
+                                VStack(alignment: .leading) {
+                                    Text(light.name)
+                                    Text(light.room.isEmpty ? "Unassigned" : "\(light.floor) · \(light.room)")
+                                        .font(.subheadline)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                            if let brightness = mood.brightness[light.id] {
+                                Slider(value: Binding(
+                                    get: { mood.brightness[light.id] ?? brightness },
+                                    set: { mood.brightness[light.id] = $0 }
+                                ), in: 0...100, step: 1) {
+                                    Text("\(light.name) brightness")
+                                }
+                                .accessibilityValue("\(Int(brightness)) percent")
+                                Text(brightness == 0 ? "Off" : "\(Int(brightness))% brightness")
                                     .font(.subheadline)
                                     .foregroundStyle(.secondary)
                             }
                         }
-                        if let brightness = mood.brightness[light.id] {
-                            Slider(value: Binding(
-                                get: { mood.brightness[light.id] ?? brightness },
-                                set: { mood.brightness[light.id] = $0 }
-                            ), in: 0...100, step: 1) {
-                                Text("\(light.name) brightness")
-                            }
-                            .accessibilityValue("\(Int(brightness)) percent")
-                            Text(brightness == 0 ? "Off" : "\(Int(brightness))% brightness")
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-                        }
                     }
-                }
-            }
-            .navigationTitle("Mood settings")
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") {
-                        var updated = mood
-                        updated.name = cleaned(updated.name)
-                        onSave(updated)
-                    }
-                    .disabled(cleaned(mood.name).isEmpty || mood.brightness.isEmpty)
                 }
             }
         }
