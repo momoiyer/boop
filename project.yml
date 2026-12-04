@@ -1,0 +1,14 @@
+name: Boop
+targets:
+  Boop:
+    type: application
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - Boop
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.boop.home
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_NSLocalNetworkUsageDescription: "Boop looks for smart devices on your home network."
+        SWIFT_VERSION: "5.0"
