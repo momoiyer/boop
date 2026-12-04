@@ -4,21 +4,12 @@ struct HomeSettingsView: View {
     @State var roomsByFloor: [String: [String]]
     var saveLayout: ([String: [String]]) -> Bool
 
-    @AppStorage("appearance") private var appearance = "Light"
     @State private var floor = ""
     @State private var room = ""
     @State private var selectedFloor = ""
 
     var body: some View {
         Form {
-            Section("Appearance") {
-                Picker("Appearance", selection: $appearance) {
-                    Text("Light").tag("Light")
-                    Text("Dark").tag("Dark")
-                    Text("System").tag("System")
-                }
-                .pickerStyle(.segmented)
-            }
             Section("Floors") {
                 ForEach(roomsByFloor.keys.sorted(), id: \.self) { Text($0) }
                 TextField("Floor name", text: $floor)
