@@ -2,14 +2,27 @@ import SwiftUI
 
 @main
 struct BoopApp: App {
-    @AppStorage("appearance") private var appearance = "Light"
-
     var body: some Scene {
-        WindowGroup {
-            HomeView()
-                .preferredColorScheme(appearance == "System" ? nil : appearance == "Dark" ? .dark : .light)
-                .tint(Color(red: 0.61, green: 0.28, blue: 0.19))
-        }
+        WindowGroup { BoopRootView() }
+    }
+}
+
+private struct BoopRootView: View {
+    @State private var isDark = UserDefaults.standard.string(forKey: "appearance") == "Dark"
+
+    var body: some View {
+        let scheme: ColorScheme = isDark ? .dark : .light
+        HomeView(isDark: isDark, toggleAppearance: toggleAppearance)
+            .environment(\.colorScheme, scheme)
+            .preferredColorScheme(scheme)
+            .tint(isDark
+                  ? Color(red: 0.97, green: 0.73, blue: 0.60)
+                  : Color(red: 0.61, green: 0.28, blue: 0.19))
+    }
+
+    private func toggleAppearance() {
+        isDark.toggle()
+        UserDefaults.standard.set(isDark ? "Dark" : "Light", forKey: "appearance")
     }
 }
 

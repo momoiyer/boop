@@ -1,6 +1,8 @@
 import SwiftUI
 
 struct HomeView: View {
+    var isDark: Bool
+    var toggleAppearance: () -> Void
     @AppStorage("homeInventory") private var savedInventory = Data()
     @State private var inventory = HomeInventory()
     @State private var editor: Editor?
@@ -61,11 +63,11 @@ struct HomeView: View {
                     .buttonStyle(.borderedProminent)
 
                     NavigationLink {
-                        HomeSettingsView(roomsByFloor: inventory.roomsByFloor) { layout in
+                        HomeSettingsView(roomsByFloor: inventory.roomsByFloor, saveLayout: { layout in
                             var next = inventory
                             next.layout = layout
                             return save(next)
-                        }
+                        })
                     } label: {
                         Label("Home Settings", systemImage: "gearshape")
                     }
@@ -96,7 +98,15 @@ struct HomeView: View {
             }
             .background(paper.ignoresSafeArea())
             .toolbar {
-                ToolbarItem(placement: .primaryAction) {
+                ToolbarItemGroup(placement: .primaryAction) {
+                    Button(
+                        isDark ? "Switch to Light mode" : "Switch to Dark mode",
+                        systemImage: isDark ? "sun.max" : "moon",
+                        action: toggleAppearance
+                    )
+                    .labelStyle(.iconOnly)
+                    .accessibilityIdentifier("appearanceToggle")
+
                     Button("Add device", systemImage: "plus") {
                         editor = .device(HomeDevice())
                     }

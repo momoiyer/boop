@@ -60,10 +60,13 @@ struct FindDevicesView: View {
                                 } else {
                                     Image(systemName: "chevron.right")
                                         .font(.caption.weight(.semibold))
+                                        .foregroundStyle(.secondary)
                                         .accessibilityHidden(true)
                                 }
                             }
+                            .contentShape(Rectangle())
                         }
+                        .buttonStyle(.plain)
                         .disabled(isAdded)
                     }
                 case .failed:
