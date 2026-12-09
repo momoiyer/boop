@@ -35,16 +35,28 @@ struct SmartLifeCandidate: Identifiable {
 enum SmartLifeDiscovery {
     // The public key used to read discovery advertisements, separate from device control keys.
     private static let announcementKey = Data(Insecure.MD5.hash(data: Data("yGAdlopoPVldABfn".utf8)))
+    static func identity(for deviceID: String) -> String {
+        SHA256.hash(data: Data(deviceID.utf8)).description
+    }
+
     private static let ports: [UInt16] = [6666, 6667, 7000]
 
     enum ScanError: Error {
         case listenerUnavailable
+        case portsInUse
+        case accessDenied
     }
 
     static func scan(for duration: Duration = .seconds(20)) async throws -> [SmartLifeCandidate] {
-        let listeners = ports.compactMap(openListener)
+        let opened = ports.map(openListener)
+        let listeners = opened.compactMap(\.descriptor)
         defer { listeners.forEach { _ = close($0) } }
-        guard !listeners.isEmpty else { throw ScanError.listenerUnavailable }
+        if listeners.isEmpty {
+            let errors = opened.map(\.error)
+            if errors.contains(EADDRINUSE) { throw ScanError.portsInUse }
+            if errors.contains(EACCES) || errors.contains(EPERM) { throw ScanError.accessDenied }
+            throw ScanError.listenerUnavailable
+        }
 
         var descriptors = listeners.map { pollfd(fd: $0, events: Int16(POLLIN), revents: 0) }
         let clock = ContinuousClock()
@@ -77,12 +89,13 @@ enum SmartLifeDiscovery {
         }
     }
 
-    private static func openListener(port: UInt16) -> Int32? {
+    private static func openListener(port: UInt16) -> (descriptor: Int32?, error: Int32) {
         let descriptor = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP)
-        guard descriptor >= 0 else { return nil }
+        guard descriptor >= 0 else { return (nil, errno) }
 
         var reuse: Int32 = 1
         _ = setsockopt(descriptor, SOL_SOCKET, SO_REUSEADDR, &reuse, socklen_t(MemoryLayout.size(ofValue: reuse)))
+        _ = setsockopt(descriptor, SOL_SOCKET, SO_REUSEPORT, &reuse, socklen_t(MemoryLayout.size(ofValue: reuse)))
         var endpoint = sockaddr_in()
         endpoint.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
         endpoint.sin_family = sa_family_t(AF_INET)
@@ -95,10 +108,11 @@ enum SmartLifeDiscovery {
             }
         }
         guard bound == 0, fcntl(descriptor, F_SETFL, O_NONBLOCK) == 0 else {
+            let failure = errno
             close(descriptor)
-            return nil
+            return (nil, failure)
         }
-        return descriptor
+        return (descriptor, 0)
     }
 
     private static func readAnnouncement(_ descriptor: Int32) -> SmartLifeCandidate? {
@@ -152,7 +166,7 @@ enum SmartLifeDiscovery {
         let info = json.flatMap { try? JSONDecoder().decode(Announcement.self, from: $0) }
         return SmartLifeCandidate(
             address: address,
-            identity: info?.gwId.flatMap { $0.isEmpty ? nil : SHA256.hash(data: Data($0.utf8)).description },
+            identity: info?.gwId.flatMap { $0.isEmpty ? nil : identity(for: $0) },
             idSuffix: info?.gwId.flatMap { $0.count >= 4 ? String($0.suffix(4)) : nil },
             name: info?.name.flatMap { $0.isEmpty ? nil : $0 },
             product: info?.productKey.flatMap { $0.isEmpty ? nil : $0 },

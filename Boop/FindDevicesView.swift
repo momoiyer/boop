@@ -19,11 +19,11 @@ struct FindDevicesView: View {
     private enum ScanStatus {
         case searching
         case finished([SmartLifeCandidate])
-        case failed
+        case failed(String)
     }
 
     var body: some View {
-        BoopScreen(title: "Find Devices", back: { dismiss() }, toggleAppearance: toggleAppearance) {
+        BoopScreen(title: "Scan devices", back: { dismiss() }, toggleAppearance: toggleAppearance) {
             if case .searching = status {
                 EmptyView()
             } else {
@@ -95,9 +95,9 @@ struct FindDevicesView: View {
                             .buttonStyle(.plain)
                             .disabled(isAdded)
                         }
-                    case .failed:
+                    case .failed(let message):
                         Label("Couldn’t start the scan", systemImage: "exclamationmark.circle")
-                        Text("Try scanning again.")
+                        Text(message)
                             .foregroundStyle(.secondary)
                     }
                 } header: {
@@ -117,8 +117,12 @@ struct FindDevicesView: View {
                 status = .finished(candidates)
             } catch is CancellationError {
                 return
+            } catch SmartLifeDiscovery.ScanError.portsInUse {
+                status = .failed("The Wi-Fi discovery listener is busy. Quit and reopen Boop, then open Find Devices first.")
+            } catch SmartLifeDiscovery.ScanError.accessDenied {
+                status = .failed("Check that Boop has Local Network access in iPhone Settings.")
             } catch {
-                status = .failed
+                status = .failed("The Wi-Fi discovery listener couldn’t open. Try scanning again.")
             }
         }
         .alert("Match Device ID", isPresented: $showIdentityLookup) {

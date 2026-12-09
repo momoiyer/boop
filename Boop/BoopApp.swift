@@ -58,6 +58,20 @@ struct HomeDevice: Codable, Identifiable {
     var discoveryIDSuffix: String?
     var discoveryProduct: String?
     var discoveryVersion: String?
+    var tuyaDeviceID: String?
+    var matterLight: MatterLightAddress?
+
+    var isPairedLight: Bool {
+        tuyaDeviceID != nil || matterLight != nil
+    }
+
+    var roomLocation: RoomLocation? {
+        get { room.isEmpty ? nil : RoomLocation(floor: floor, name: room) }
+        set {
+            room = newValue?.name ?? ""
+            floor = newValue?.floor ?? ""
+        }
+    }
 }
 
 struct HomeMood: Codable, Identifiable {
@@ -91,7 +105,7 @@ struct RoomLocation: Hashable, Identifiable {
 
 enum LayoutChange {
     case saveFloor(previous: String?, name: String, assigning: [RoomLocation] = [], removing: [String] = [])
-    case saveRoom(previousFloor: String?, previousRoom: String?, floor: String, name: String)
+    case saveRoom(previousFloor: String?, previousRoom: String?, floor: String, name: String, lightIDs: Set<UUID>? = nil)
     case deleteFloor(String)
     case deleteRoom(floor: String, name: String)
 }
@@ -115,7 +129,7 @@ extension HomeInventory {
             for room in assigning {
                 moveRoom(room, to: name, in: &rooms)
             }
-        case .saveRoom(let previousFloor, let previousRoom, let floor, let name):
+        case .saveRoom(let previousFloor, let previousRoom, let floor, let name, let lightIDs):
             if let previousFloor, let previousRoom {
                 rooms[previousFloor]?.removeAll { $0 == previousRoom }
                 for index in devices.indices
@@ -125,6 +139,16 @@ extension HomeInventory {
                 }
             }
             rooms[floor, default: []].append(name)
+            if let lightIDs {
+                let location = RoomLocation(floor: floor, name: name)
+                for index in devices.indices where devices[index].isPairedLight {
+                    if lightIDs.contains(devices[index].id) {
+                        devices[index].roomLocation = location
+                    } else if devices[index].roomLocation == location {
+                        devices[index].roomLocation = nil
+                    }
+                }
+            }
         case .deleteFloor(let floor):
             guard !floor.isEmpty, let removedRooms = rooms[floor] else { return }
             for room in removedRooms {
@@ -164,4 +188,9 @@ extension HomeInventory {
             devices[index].room = ""
         }
     }
+}
+
+struct MatterLightAddress: Codable {
+    let nodeID: UInt64
+    let endpoint: UInt16
 }
