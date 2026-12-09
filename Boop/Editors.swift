@@ -12,22 +12,30 @@ struct DeviceEditor: View {
     var body: some View {
         NavigationStack {
             BoopScreen(title: "Device", toggleAppearance: toggleAppearance) {
-                BoopEditorActions(cancel: { dismiss() }, canSave: !cleaned(device.name).isEmpty && (device.floor.isEmpty || !device.room.isEmpty)) {
+                BoopEditorActions(cancel: { dismiss() }, canSave: !cleaned(device.name).isEmpty) {
                     var updated = device
                     updated.name = cleaned(updated.name)
-                    updated.floor = cleaned(updated.floor)
+                    if updated.isPairedLight { updated.kind = .light }
                     updated.room = cleaned(updated.room)
+                    updated.floor = updated.room.isEmpty ? "" : cleaned(updated.floor)
                     onSave(updated)
                 }
             } content: {
                 Form {
                     Section("Device") {
                         TextField("Name", text: $device.name)
-                        Picker("Type", selection: $device.kind) {
-                            ForEach(DeviceKind.allCases) { kind in
-                                Label(kind.rawValue, systemImage: kind.icon).tag(kind)
+                        if device.isPairedLight {
+                            LabeledContent("Type", value: DeviceKind.light.rawValue)
+                        } else {
+                            Picker("Type", selection: $device.kind) {
+                                ForEach(DeviceKind.allCases) { kind in
+                                    Label(kind.rawValue, systemImage: kind.icon).tag(kind)
+                                }
                             }
                         }
+                    }
+                    if let light = device.matterLight {
+                        MatterLightControls(light: light)
                     }
                     if let address = device.lastDiscoveredAddress {
                         Section {
@@ -51,21 +59,13 @@ struct DeviceEditor: View {
                         }
                     }
                     if let roomsByFloor {
-                        Section("Location") {
-                            Picker("Floor", selection: $device.floor) {
-                                Text("Unassigned").tag("")
-                                ForEach(roomsByFloor.keys.filter { !$0.isEmpty }.sorted(), id: \.self) { Text($0).tag($0) }
-                            }
-                            .onChange(of: device.floor) {
-                                if !(roomsByFloor[device.floor] ?? []).contains(device.room) {
-                                    device.room = ""
-                                }
-                            }
-                            if !device.floor.isEmpty || !(roomsByFloor[""] ?? []).isEmpty {
-                                Picker("Room", selection: $device.room) {
-                                    Text(device.floor.isEmpty ? "Unassigned" : "Choose a room").tag("")
-                                    ForEach((roomsByFloor[device.floor] ?? []).sorted(), id: \.self) { Text($0).tag($0) }
-                                }
+                        Section {
+                            RoomPicker(roomsByFloor: roomsByFloor, selection: roomSelection)
+                        } header: {
+                            Text("Location")
+                        } footer: {
+                            if roomsByFloor.values.allSatisfy(\.isEmpty) {
+                                Text("Add a room in Layout to assign this device.")
                             }
                         }
                     }
@@ -80,6 +80,46 @@ struct DeviceEditor: View {
                 }
             }
         }
+    }
+
+    private var roomSelection: Binding<RoomLocation?> {
+        $device.roomLocation
+    }
+}
+
+struct RoomPicker: View {
+    let roomsByFloor: [String: [String]]
+    @Binding var selection: RoomLocation?
+
+    var body: some View {
+        let rooms = sortedRoomLocations(roomsByFloor)
+        Picker("Room", selection: $selection) {
+            Text("Unassigned").tag(nil as RoomLocation?)
+            ForEach(rooms) { room in
+                let repeated = rooms.contains {
+                    $0.name.localizedCaseInsensitiveCompare(room.name) == .orderedSame && $0.floor != room.floor
+                }
+                Text(repeated ? "\(room.name) · \(room.floor.isEmpty ? "No floor" : room.floor)" : room.name)
+                    .tag(Optional(room))
+            }
+        }
+    }
+}
+
+struct LightRoomSection: View {
+    let roomsByFloor: [String: [String]]
+    let room: RoomLocation?
+    let assign: (RoomLocation?) -> Void
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        Section("Location") {
+            RoomPicker(roomsByFloor: roomsByFloor, selection: Binding(get: { room }, set: assign))
+            if roomsByFloor.values.allSatisfy(\.isEmpty) {
+                Text("Add a room in Layout to assign this light.").foregroundStyle(.secondary)
+            }
+        }
+        .listRowBackground(BoopPalette.surface(scheme))
     }
 }
 

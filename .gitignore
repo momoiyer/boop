@@ -8,3 +8,8 @@
 DerivedData/
 xcuserdata/
 *.xcuserstate
+
+# Local Tuya SDK and Xcode integration artifacts
+/.tuya-sdk/
+/Pods/
+/Boop.xcworkspace/

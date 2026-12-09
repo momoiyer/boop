@@ -1,4 +1,8 @@
 name: Boop
+settings:
+  base:
+    CURRENT_PROJECT_VERSION: "1"
+    MARKETING_VERSION: "0.1"
 targets:
   Boop:
     type: application
@@ -6,12 +10,57 @@ targets:
     deploymentTarget: "17.0"
     sources:
       - Boop
+      - MatterShared
+    dependencies:
+      - target: MatterSetup
+    info:
+      path: DerivedData/BoopInfo.plist
+      properties:
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        BoopMatterKeychainGroup: $(DEVELOPMENT_TEAM).app.boop.home.matter
+        BoopDefaultPairingNetwork: $(BOOP_DEFAULT_PAIRING_NETWORK)
+        NSBluetoothAlwaysUsageDescription: "Boop uses Bluetooth to find and pair nearby smart lights."
+        NSLocalNetworkUsageDescription: "Boop looks for smart devices on your home network."
+        NSBonjourServices: [_matter._tcp, _matterc._udp, _matterd._udp]
+    entitlements:
+      path: DerivedData/Boop.entitlements
+      properties:
+        keychain-access-groups:
+          - $(AppIdentifierPrefix)app.boop.home.matter
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.boop.home
         GENERATE_INFOPLIST_FILE: YES
-        INFOPLIST_KEY_NSLocalNetworkUsageDescription: "Boop looks for smart devices on your home network."
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1"
+  MatterSetup:
+    type: app-extension
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - MatterSetup
+      - MatterShared
+    info:
+      path: DerivedData/MatterSetupInfo.plist
+      properties:
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        BoopMatterKeychainGroup: $(DEVELOPMENT_TEAM).app.boop.home.matter
+        NSLocalNetworkUsageDescription: "Boop pairs compatible Matter lights on your home network."
+        NSBonjourServices: [_matter._tcp, _matterc._udp, _matterd._udp]
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.matter.support.extension.device-setup
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).RequestHandler
+    entitlements:
+      path: DerivedData/MatterSetup.entitlements
+      properties:
+        keychain-access-groups:
+          - $(AppIdentifierPrefix)app.boop.home.matter
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.boop.home.mattersetup
         SWIFT_VERSION: "5.0"
         TARGETED_DEVICE_FAMILY: "1"

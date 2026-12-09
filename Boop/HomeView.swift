@@ -6,9 +6,14 @@ struct HomeView: View {
     @AppStorage("homeInventory") private var savedInventory = Data()
     @State private var inventory = HomeInventory()
     @State private var editor: Editor?
+    @State private var setup: DeviceSetup?
     @State private var storageError = false
     @State private var loaded = false
     @Environment(\.colorScheme) private var colorScheme
+
+    private enum DeviceSetup {
+        case bluetooth, matter, scan
+    }
 
     private enum Editor: Identifiable {
         case device(HomeDevice)
@@ -28,7 +33,7 @@ struct HomeView: View {
                 .tabItem { Label("Devices", systemImage: "lightbulb") }
             NavigationStack {
                 BoopScreen(title: "Layout", toggleAppearance: toggleAppearance) {
-                    LayoutView(roomsByFloor: inventory.roomsByFloor, toggleAppearance: toggleAppearance) { change in
+                    LayoutView(roomsByFloor: inventory.roomsByFloor, lights: pairedLights, toggleAppearance: toggleAppearance) { change in
                         var next = inventory
                         next.apply(change)
                         return save(next)
@@ -106,77 +111,144 @@ struct HomeView: View {
         }
     }
 
+    private var pairedLights: [HomeDevice] {
+        inventory.devices.filter(\.isPairedLight).sorted {
+            $0.name.localizedStandardCompare($1.name) == .orderedAscending
+        }
+    }
+
     private var devicesTab: some View {
         NavigationStack {
             BoopScreen(title: "Devices", toggleAppearance: toggleAppearance) {
-                Button("Add device", systemImage: "plus") {
-                    editor = .device(HomeDevice())
+                Menu {
+                    #if canImport(ThingSmartHomeKit)
+                    Button("Pair via Bluetooth", systemImage: "dot.radiowaves.left.and.right") { setup = .bluetooth }
+                    #endif
+                    Button("Add Matter light", systemImage: "lightbulb.led") { setup = .matter }
+                    Button("Scan devices", systemImage: "wifi") { setup = .scan }
+                } label: {
+                    Image(systemName: "plus")
+                        .frame(minWidth: 44, minHeight: 44)
                 }
-                .labelStyle(.iconOnly)
-                .frame(minWidth: 44, minHeight: 44)
+                .accessibilityLabel("Add device")
                 .accessibilityIdentifier("addDevice")
             } content: {
                 List {
-                    Section {
-                        NavigationLink {
-                            FindDevicesView(devices: inventory.devices, toggleAppearance: toggleAppearance) { device in
-                                if let identity = device.discoveryIdentity,
-                                   inventory.devices.contains(where: { $0.discoveryIdentity == identity }) {
-                                    return true
+                    Section("Lights") {
+                        if pairedLights.isEmpty {
+                            Text("No paired lights yet. Tap + to add a light.")
+                                .foregroundStyle(.secondary)
+                        }
+                        ForEach(pairedLights) { device in
+                            NavigationLink(value: device.id) {
+                                Label {
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        Text(device.name).foregroundStyle(.primary)
+                                        if !device.room.isEmpty {
+                                            Text(device.room).font(.subheadline).foregroundStyle(.secondary)
+                                        }
+                                    }
+                                } icon: {
+                                    Image(systemName: "lightbulb").foregroundStyle(.tint)
                                 }
-                                var next = inventory
-                                next.devices.append(device)
-                                return save(next)
                             }
-                        } label: {
-                            Label("Find Devices", systemImage: "wifi")
                         }
                     }
                     .listRowBackground(BoopPalette.surface(colorScheme))
-
-                    if inventory.devices.isEmpty {
-                        Section {
-                            Button("Add your first device", systemImage: "lightbulb") {
-                                editor = .device(HomeDevice())
-                            }
-                        } footer: {
-                            Text("Give it a name and choose its type. You can assign a room later.")
-                        }
-                        .listRowBackground(BoopPalette.surface(colorScheme))
-                    } else {
-                        rooms
-                    }
                 }
                 .listStyle(.insetGrouped)
+            }
+            .navigationDestination(item: $setup, destination: setupDestination)
+            .navigationDestination(for: UUID.self) { id in
+                if let device = inventory.devices.first(where: { $0.id == id }) {
+                    lightDestination(device)
+                } else {
+                    ContentUnavailableView("Light removed", systemImage: "lightbulb.slash")
+                        .navigationBarBackButtonHidden(false)
+                }
             }
         }
     }
 
-    private var rooms: some View {
-        ForEach(grouped(inventory.devices, by: \.floor), id: \.key) { floor in
-            ForEach(grouped(floor.value, by: \.room), id: \.key) { room in
-                Section {
-                    ForEach(room.value.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }) { device in
-                        Button {
-                            editor = .device(device)
-                        } label: {
-                            Label {
-                                VStack(alignment: .leading, spacing: 3) {
-                                    Text(device.name).foregroundStyle(.primary)
-                                    Text(device.kind.rawValue).font(.subheadline).foregroundStyle(.secondary)
-                                }
-                            } icon: {
-                                Image(systemName: device.kind.icon).foregroundStyle(.tint)
-                            }
-                        }
-                        .buttonStyle(.plain)
-                    }
-                } header: {
-                    Text(floor.key.isEmpty ? (room.key.isEmpty ? "Unassigned" : room.key) : "\(floor.key) · \(room.key)")
+    @ViewBuilder
+    private func setupDestination(_ setup: DeviceSetup) -> some View {
+        switch setup {
+        case .bluetooth:
+            #if canImport(ThingSmartHomeKit)
+            TuyaLightView(device: nil, toggleAppearance: toggleAppearance, savePairing: saveTuyaLight)
+            #else
+            EmptyView()
+            #endif
+        case .matter:
+            MatterSetupView(toggleAppearance: toggleAppearance) { name, address in
+                if inventory.devices.contains(where: { $0.matterLight?.nodeID == address.nodeID }) {
+                    return true
                 }
-                .listRowBackground(BoopPalette.surface(colorScheme))
+                var next = inventory
+                next.devices.append(HomeDevice(name: name, matterLight: address))
+                return save(next)
+            }
+        case .scan:
+            FindDevicesView(devices: inventory.devices, toggleAppearance: toggleAppearance) { device in
+                if let identity = device.discoveryIdentity,
+                   inventory.devices.contains(where: { $0.discoveryIdentity == identity }) {
+                    return true
+                }
+                var next = inventory
+                next.devices.append(device)
+                return save(next)
             }
         }
+    }
+
+    @ViewBuilder
+    private func lightDestination(_ device: HomeDevice) -> some View {
+        #if canImport(ThingSmartHomeKit)
+        if device.tuyaDeviceID != nil {
+            TuyaLightView(device: device, toggleAppearance: toggleAppearance, savePairing: saveTuyaLight,
+                          roomsByFloor: inventory.roomsByFloor, assignRoom: { assignRoom($0, to: device.id) },
+                          editDevice: { editLight(device.id) })
+        } else {
+            matterControls(device)
+        }
+        #else
+        matterControls(device)
+        #endif
+    }
+
+    private func matterControls(_ device: HomeDevice) -> some View {
+        MatterDeviceView(device: device, roomsByFloor: inventory.roomsByFloor,
+                         toggleAppearance: toggleAppearance, assignRoom: { assignRoom($0, to: device.id) },
+                         editDevice: { editLight(device.id) })
+    }
+
+    private func editLight(_ id: UUID) {
+        if let device = inventory.devices.first(where: { $0.id == id }) {
+            editor = .device(device)
+        }
+    }
+
+    private func assignRoom(_ room: RoomLocation?, to id: UUID) {
+        var next = inventory
+        guard let index = next.devices.firstIndex(where: { $0.id == id }),
+              room.map({ next.roomsByFloor[$0.floor]?.contains($0.name) == true }) ?? true else { return }
+        next.layout = next.roomsByFloor
+        next.devices[index].roomLocation = room
+        save(next)
+    }
+
+    private func saveTuyaLight(id: String, name: String) -> Bool {
+        let discoveryIdentity = SmartLifeDiscovery.identity(for: id)
+        var next = inventory
+        if let index = next.devices.firstIndex(where: {
+            $0.tuyaDeviceID == id || $0.discoveryIdentity == discoveryIdentity
+        }) {
+            next.devices[index].tuyaDeviceID = id
+            next.devices[index].kind = .light
+        } else {
+            next.devices.append(HomeDevice(name: name, discoveryIdentity: discoveryIdentity, tuyaDeviceID: id))
+        }
+        return save(next)
     }
 
     private func deleteDevice(_ device: HomeDevice) {
@@ -186,12 +258,6 @@ struct HomeView: View {
             next.moods[index].brightness.removeValue(forKey: device.id)
         }
         save(next)
-    }
-
-    private func grouped(_ devices: [HomeDevice], by keyPath: KeyPath<HomeDevice, String>) -> [(key: String, value: [HomeDevice])] {
-        Dictionary(grouping: devices) { $0[keyPath: keyPath] }.sorted {
-            $0.key.localizedStandardCompare($1.key) == .orderedAscending
-        }
     }
 
     @discardableResult
@@ -204,6 +270,29 @@ struct HomeView: View {
         } catch {
             storageError = true
             return false
+        }
+    }
+}
+
+
+private struct MatterDeviceView: View {
+    let device: HomeDevice
+    let roomsByFloor: [String: [String]]
+    let toggleAppearance: () -> Void
+    let assignRoom: (RoomLocation?) -> Void
+    let editDevice: () -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        BoopScreen(title: device.name, back: { dismiss() }, toggleAppearance: toggleAppearance) {
+            Button("Edit light", systemImage: "pencil", action: editDevice)
+                .labelStyle(.iconOnly)
+                .frame(minWidth: 44, minHeight: 44)
+        } content: {
+            Form {
+                if let light = device.matterLight { MatterLightControls(light: light) }
+                LightRoomSection(roomsByFloor: roomsByFloor, room: device.roomLocation, assign: assignRoom)
+            }
         }
     }
 }
